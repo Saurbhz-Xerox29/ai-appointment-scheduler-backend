@@ -6,7 +6,9 @@ import multer from "multer";
 import { parseAppointment } from "../controllers/appointment.controller.js";
 
 const router = express.Router();
-const uploadsDir = path.resolve(process.cwd(), "uploads");
+const uploadsDir = process.env.UPLOADS_DIR
+	? path.resolve(process.env.UPLOADS_DIR)
+	: path.resolve(process.cwd(), "uploads");
 fs.mkdirSync(uploadsDir, { recursive: true });
 
 const upload = multer({ dest: uploadsDir });

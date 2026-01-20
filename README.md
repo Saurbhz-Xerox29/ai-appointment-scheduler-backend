@@ -94,6 +94,20 @@ curl -X POST http://localhost:3000/api/appointment/parse \
 
 Uploads are stored under `uploads/` by Multer.
 
+Tip: You can change the upload directory via `UPLOADS_DIR` (useful on some hosts where only a temp directory is writable).
+
+#### Debug mode (recommended while testing OCR)
+
+Add `?debug=1` to include what OCR extracted and what the pipeline inferred:
+
+`POST /api/appointment/parse?debug=1`
+
+Response will include a `debug` object with:
+
+- `rawText` (OCR text or user text)
+- `entities` (department/date_phrase/time_phrase)
+- `normalized` (final normalized date/time)
+
 ## Architecture
 
 Pipeline:
@@ -142,7 +156,7 @@ Returned when an image is uploaded but OCR cannot read any usable text, or when 
 ```json
 {
   "status": "needs_clarification",
-  "message": "No valid text or image input provided"
+  "message": "Ambiguous date, time or department"
 }
 ```
 
@@ -222,17 +236,21 @@ Notes:
 
 Confidence is a number between `0` and `1`.
 
-- Text requests: confidence reflects presence of department/date/time.
-  - All present → `1.00`
-  - One missing → `0.66`
-  - Two missing → `0.33`
-  - Nothing usable → `0`
-- Image requests: same field-presence confidence, plus a light “noise penalty” when OCR output appears typo/noisy. This allows clear images to reach `1.00` while noisy OCR typically stays below `1`.
+Current behavior:
+
+- The API returns `status: ok` only when **department + date + time** are all present.
+- Because of that, successful (`ok`) responses will almost always have `confidence: 1`.
+- If any required field is missing, the API returns `status: needs_clarification` (guardrail) instead of returning a partial appointment.
 
 ## Normalization Notes
 
 - Supported time formats: `3 pm`, `3:30pm`, `15:00`
 - Relative dates supported (best-effort via `chrono-node`): `tomorrow`, `next friday`, `next week`
+
+Implementation note:
+
+- For demo consistency, `next <weekday>` is interpreted as the weekday in the **following week**.
+- Date/time formatting is generated in `TIMEZONE` (default `Asia/Kolkata`) for stable outputs across machines.
 
 ## Troubleshooting
 
@@ -253,6 +271,45 @@ Kill the PID:
 ```bat
 taskkill /PID <PID> /F
 ```
+
+### OCR image returns `needs_clarification`
+
+Use debug mode to see what OCR is reading:
+
+`POST http://localhost:3000/api/appointment/parse?debug=1` with `form-data` key `file`.
+
+If OCR reads background calendar numbers instead of the sticky-note text, try:
+
+- cropping the image closer to the sticky note
+- increasing contrast
+- avoiding motion blur
+
+The OCR service is tuned to retry with multiple page-segmentation modes to improve real-world results.
+
+## Deployment
+
+This is a plain Express server (not serverless). It deploys well on platforms like Render or Railway.
+
+### Environment variables
+
+- `PORT` (set by many hosts automatically)
+- `TIMEZONE` (optional, default `Asia/Kolkata`)
+- `UPLOADS_DIR` (optional; defaults to `Backend/uploads`, but on some hosts you should set it to a writable temp path such as `/tmp/uploads`)
+
+### Deploy on Render (recommended)
+
+1. Create a new **Web Service** from your GitHub repo.
+2. Set **Root Directory** to `Backend`.
+3. Build Command: `npm install`
+4. Start Command: `npm start`
+5. Add env vars (optional): `TIMEZONE=Asia/Kolkata`, `UPLOADS_DIR=/tmp/uploads`
+
+### Deploy on Railway
+
+1. Create a new project from GitHub.
+2. Set service root to `Backend`.
+3. Railway detects `npm start` automatically (or set Start Command to `npm start`).
+4. Add env vars (optional): `TIMEZONE`, `UPLOADS_DIR`.
 
 ## Assignment Checklist (Coverage)
 

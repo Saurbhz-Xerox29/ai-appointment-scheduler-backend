@@ -1,0 +1,16 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Kill listener on 3000",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"$c = Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue; if ($c) { $pid = ($c | Select-Object -First 1 -ExpandProperty OwningProcess); Write-Host \"Killing PID $pid on :3000\"; Stop-Process -Id $pid -Force } else { Write-Host \"No listener on :3000\" }"
+			],
+			"isBackground": false
+		}
+	]
+}

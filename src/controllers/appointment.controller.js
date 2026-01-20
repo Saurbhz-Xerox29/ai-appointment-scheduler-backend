@@ -4,53 +4,11 @@ import normalize from "../services/normalization.service.js";
 import guardrail from "../services/guardrail.service.js";
 import { calculateConfidence } from "../utils/confidence.util.js";
 
-const computeTextQuality = (cleanedText = "") => {
-  // Heuristic: penalize obvious typos/garbage tokens while keeping clear text at 1.0.
-  const known = new Set([
-    "book",
-    "appointment",
-    "dentist",
-    "doctor",
-    "dr",
-    "cardio",
-    "cardiology",
-    "eye",
-    "today",
-    "tomorrow",
-    "next",
-    "this",
-    "week",
-    "month",
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-    "at",
-    "am",
-    "pm"
-  ]);
-
-  const tokens = String(cleanedText)
-    .toLowerCase()
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter(Boolean);
-
-  const considered = tokens.filter((t) => /^[a-z]{3,}$/.test(t));
-  if (considered.length === 0) return 0;
-
-  const unknownCount = considered.filter((t) => !known.has(t)).length;
-  const quality = 1 - unknownCount / considered.length;
-  return Math.max(0, Math.min(1, Number(quality.toFixed(2))));
-};
-
 export const parseAppointment = async (req, res) => {
   try {
     let rawText = "";
     let isImage = false;
+    const debug = String(req.query?.debug || "") === "1";
 
     // 1️⃣ Handle text input
     if (req.body.type === "text") {
@@ -91,10 +49,22 @@ export const parseAppointment = async (req, res) => {
     // 5️⃣ Normalization
     const normalized = normalize(entities, rawText);
 
-    // 6️⃣ Guardrails (ambiguity check)
+    // 6️⃣ Guardrails (missing/ambiguous check)
     const guardrailResult = guardrail(entities, normalized);
     if (guardrailResult) {
-      return res.json(guardrailResult);
+      return res.json({
+        ...guardrailResult,
+        ...(debug
+          ? {
+              debug: {
+                isImage,
+                rawText,
+                entities,
+                normalized
+              }
+            }
+          : {})
+      });
     }
 
     // 7️⃣ Confidence calculation
@@ -104,15 +74,9 @@ export const parseAppointment = async (req, res) => {
       normalized.time
     ]);
 
-    // Confidence rules to satisfy edge cases:
-    // - Text: purely field-presence based (1 / 0.66 / 0.33 / 0)
-    // - Image: same, but if ALL fields present, apply a noise penalty based on obvious typos.
-    let confidence = fieldConfidence;
-    if (isImage && fieldConfidence === 1) {
-      const quality = computeTextQuality(entities.cleaned_text || "");
-      // Map quality -> [0.33..1.0]; noisy text stays < 1, clean text reaches 1.
-      confidence = Number((0.33 + 0.67 * quality).toFixed(2));
-    }
+    // Confidence: when response is "ok" (all required fields present), it should be 1.
+    // Missing fields are handled via guardrails and return needs_clarification.
+    const confidence = fieldConfidence;
 
     // 8️⃣ Final response
     return res.json({
@@ -123,7 +87,17 @@ export const parseAppointment = async (req, res) => {
         tz: normalized.tz || "Asia/Kolkata"
       },
       confidence,
-      status: "ok"
+      status: "ok",
+      ...(debug
+        ? {
+            debug: {
+              isImage,
+              rawText,
+              entities,
+              normalized
+            }
+          }
+        : {})
     });
 
   } catch (err) {
